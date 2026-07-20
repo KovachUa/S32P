@@ -1,0 +1,12 @@
+# Git
+.git
+.gitignore
+
+# Go Workspace
+go.work
+go.work.sum
+
+# Documentation
+plan.md
+README.md
+bin/
