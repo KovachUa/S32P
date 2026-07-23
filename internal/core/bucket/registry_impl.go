@@ -49,8 +49,8 @@ func (r *DBGlobalRegistry) ListBuckets(ctx context.Context) ([]*Bucket, error) {
 
 	var buckets []*Bucket
 	for _, k := range keys {
-		if strings.HasPrefix(k, "/bucket:meta:") {
-			data, err := r.db.Get(ctx, strings.TrimPrefix(k, "/"))
+		if strings.HasPrefix(k, "bucket:meta:") {
+			data, err := r.db.Get(ctx, k)
 			if err == nil {
 				var b Bucket
 				if json.Unmarshal(data, &b) == nil {

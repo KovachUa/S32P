@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"encoding/hex"
 	"io"
 	"log"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"lukechampine.com/blake3"
 	"s32p/internal/chunker"
 	"s32p/internal/db"
 )
@@ -34,17 +36,15 @@ func NewRebuilder(database *db.MetadataDB, h host.Host, pool string, queue chan 
 
 // Start begins listening to the rebuild queue
 func (r *Rebuilder) Start(ctx context.Context) {
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				log.Println("Rebuilder shutting down")
-				return
-			case cid := <-r.rebuildQueue:
-				r.rebuildChunk(ctx, cid)
-			}
+	for {
+		select {
+		case <-ctx.Done():
+			log.Println("Rebuilder shutting down")
+			return
+		case cid := <-r.rebuildQueue:
+			r.rebuildChunk(ctx, cid)
 		}
-	}()
+	}
 }
 
 // rebuildChunk finds the chunk on another node via P2P and downloads it
@@ -83,9 +83,18 @@ func (r *Rebuilder) rebuildChunk(ctx context.Context, cid string) {
 		return
 	}
 
-	data, err := io.ReadAll(stream)
+	const maxChunkSize = 512 * 1024 // 512KB max
+	data, err := io.ReadAll(io.LimitReader(stream, maxChunkSize))
 	if err != nil || len(data) == 0 {
 		log.Printf("Rebuilder Error: Failed to read chunk from %s", targetNodeStr)
+		return
+	}
+
+	// Verify data integrity by checking BLAKE3 hash
+	hash := blake3.Sum256(data)
+	computedCID := hex.EncodeToString(hash[:])
+	if computedCID != cid {
+		log.Printf("Rebuilder Error: Data integrity check failed for CID %s (got %s)", cid, computedCID)
 		return
 	}
 

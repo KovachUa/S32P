@@ -2,6 +2,7 @@ package p2p
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 
 	"io"
@@ -84,6 +85,11 @@ func (n *Node) SetupChunkSync(zfsPool string) {
 			return
 		}
 		cid := string(cidBuf[:readLen])
+
+		// Validate that cid is a valid hex string (BLAKE3 hash)
+		if _, err := hex.DecodeString(cid); err != nil || len(cid) != 64 {
+			return
+		}
 
 		datasetPath := filepath.Join("/", zfsPool, "chunks")
 		chunkPath := filepath.Join(datasetPath, cid)

@@ -35,6 +35,10 @@ func (i *DBObjectIndex) GetObject(ctx context.Context, bucketID, key string) (*o
 		return nil, fmt.Errorf("object not found")
 	}
 
+	if string(data) == "DELETED" {
+		return nil, fmt.Errorf("object not found")
+	}
+
 	var obj object.Object
 	if err := json.Unmarshal(data, &obj); err != nil {
 		return nil, err
@@ -44,7 +48,7 @@ func (i *DBObjectIndex) GetObject(ctx context.Context, bucketID, key string) (*o
 }
 
 func (i *DBObjectIndex) ListObjects(ctx context.Context, bucketID, prefix, cursor string, limit int) ([]*object.Object, string, error) {
-	searchPrefix := fmt.Sprintf("/bucket:%s:file:%s", bucketID, prefix)
+	searchPrefix := fmt.Sprintf("bucket:%s:file:%s", bucketID, prefix)
 	
 	keys, err := i.db.ListKeysWithPrefix(ctx, "")
 	if err != nil {
@@ -73,12 +77,10 @@ func (i *DBObjectIndex) ListObjects(ctx context.Context, bucketID, prefix, curso
 			continue
 		}
 		
-		data, err := i.db.Get(ctx, strings.TrimPrefix(k, "/"))
-		if err == nil {
+		data, err := i.db.Get(ctx, k)
+		if err == nil && string(data) != "DELETED" {
 			var obj object.Object
 			if json.Unmarshal(data, &obj) == nil {
-				// Because the schema currently doesn't store the key inside Object,
-				// we manually assign it if needed, or simply return the structure.
 				objects = append(objects, &obj)
 				count++
 			}

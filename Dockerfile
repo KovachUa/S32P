@@ -11,8 +11,7 @@ ENV CGO_ENABLED=0
 WORKDIR /app
 
 # Копіюємо файли модулів
-COPY go.mod ./
-# COPY go.sum ./ (розкоментувати, коли з'являться зовнішні залежності)
+COPY go.mod go.sum ./
 
 # Завантажуємо залежності
 RUN go mod download
@@ -20,8 +19,8 @@ RUN go mod download
 # Копіюємо вихідний код
 COPY . .
 
-# Збираємо статичний бінарник під вибрану архітектуру
-RUN go build -o /bin/s32p ./cmd/s32p
+# Синхронізуємо залежності та збираємо статичний бінарник
+RUN go mod tidy && go build -o /bin/s32p ./cmd/s32p
 
 # Final stage
 FROM alpine:latest

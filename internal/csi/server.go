@@ -35,13 +35,17 @@ func NewServer(database *db.MetadataDB, nodeID string, p2pSocketPath string) (*S
 
 // Start listens on the specified Unix Domain Socket (UDS) or TCP port
 func (s *Server) Start(endpoint string) error {
-	// If it's a unix socket, ensure we remove the old file
+	// Determine network type from endpoint scheme
+	network := "unix"
 	if len(endpoint) > 7 && endpoint[:7] == "unix://" {
 		os.Remove(endpoint[7:])
 		endpoint = endpoint[7:]
+	} else if len(endpoint) > 6 && endpoint[:6] == "tcp://" {
+		network = "tcp"
+		endpoint = endpoint[6:]
 	}
 
-	listener, err := net.Listen("unix", endpoint)
+	listener, err := net.Listen(network, endpoint)
 	if err != nil {
 		return err
 	}

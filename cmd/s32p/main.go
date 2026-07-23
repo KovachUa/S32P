@@ -77,13 +77,13 @@ func main() {
 	rebuildQueue := make(chan string, 1000)
 	
 	healthMonitor := health.NewMonitor(node.Host, metadataDB)
-	healthMonitor.Start(ctx)
+	go healthMonitor.Start(ctx)
 	
 	scanner := health.NewScanner(metadataDB, cfg.ZFSPool, rebuildQueue)
-	scanner.Start(ctx)
+	go scanner.Start(ctx)
 	
 	rebuilder := health.NewRebuilder(metadataDB, node.Host, cfg.ZFSPool, rebuildQueue)
-	rebuilder.Start(ctx)
+	go rebuilder.Start(ctx)
 	
 	fmt.Println("Self-Healing daemons (Monitor, Scanner, Rebuilder) started")
 
@@ -113,7 +113,7 @@ func main() {
 	}
 	s3Gateway := s3api.NewS3Gateway(metadataDB, s3port, cfg.ZFSPool, node)
 	go func() {
-		if err := s3Gateway.Start(); err != nil {
+		if err := s3Gateway.Start(ctx); err != nil {
 			log.Fatalf("Failed to start S3 API Gateway: %v", err)
 		}
 	}()

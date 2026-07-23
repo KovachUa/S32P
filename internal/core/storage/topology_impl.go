@@ -1,7 +1,10 @@
 package storage
 
 import (
-	"errors"
+	"bytes"
+	"encoding/binary"
+
+	"github.com/klauspost/reedsolomon"
 )
 
 // P2PTopologyManager implements TopologyManager for chunk replication and sharding.
@@ -25,8 +28,36 @@ func (t *P2PTopologyManager) Encode(chunk []byte, config TopologyConfig) ([][]by
 	}
 
 	if config.Policy == TopologyErasureCoding {
-		// In a real implementation, we would use a library like klauspost/reedsolomon
-		return nil, errors.New("erasure coding not implemented in this prototype")
+		if config.N <= 0 || config.M <= 0 {
+			return nil, ErrInvalidTopologyConfig
+		}
+
+		// Embed exact size as 4-byte header since Reed-Solomon pads data
+		origSize := uint32(len(chunk))
+		paddedLen := int(4 + origSize)
+		// Pad data to be a multiple of config.N (required by reedsolomon.Split)
+		if remainder := paddedLen % config.N; remainder != 0 {
+			paddedLen += config.N - remainder
+		}
+		data := make([]byte, paddedLen)
+		binary.LittleEndian.PutUint32(data[:4], origSize)
+		copy(data[4:], chunk)
+
+		enc, err := reedsolomon.New(config.N, config.M)
+		if err != nil {
+			return nil, err
+		}
+
+		shards, err := enc.Split(data)
+		if err != nil {
+			return nil, err
+		}
+
+		if err := enc.Encode(shards); err != nil {
+			return nil, err
+		}
+
+		return shards, nil
 	}
 
 	return nil, ErrInvalidTopologyConfig
@@ -48,7 +79,38 @@ func (t *P2PTopologyManager) Decode(shards [][]byte, config TopologyConfig) ([]b
 	}
 
 	if config.Policy == TopologyErasureCoding {
-		return nil, errors.New("erasure coding not implemented")
+		if config.N <= 0 || config.M <= 0 {
+			return nil, ErrInvalidTopologyConfig
+		}
+
+		enc, err := reedsolomon.New(config.N, config.M)
+		if err != nil {
+			return nil, err
+		}
+
+		err = enc.Reconstruct(shards)
+		if err != nil {
+			return nil, ErrDecodeFailed
+		}
+
+		// Extract the original data length
+		var buf bytes.Buffer
+		err = enc.Join(&buf, shards, len(shards[0])*config.N)
+		if err != nil {
+			return nil, err
+		}
+
+		fullData := buf.Bytes()
+		if len(fullData) < 4 {
+			return nil, ErrDecodeFailed
+		}
+
+		origSize := binary.LittleEndian.Uint32(fullData[:4])
+		if len(fullData) < int(4+origSize) {
+			return nil, ErrDecodeFailed
+		}
+
+		return fullData[4 : 4+origSize], nil
 	}
 
 	return nil, ErrInvalidTopologyConfig

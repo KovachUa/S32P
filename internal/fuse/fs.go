@@ -113,7 +113,9 @@ func (f *P2PFileSystem) Create(ctx context.Context, name string, flags uint32, m
 	controlPlane := plane.NewDBControlPlane(coordinator)
 	
 	emptyRoot := object.NewDAGNode("empty", nil, 0)
-	_ = controlPlane.PublishMetadata(ctx, f.bucketName, name, emptyRoot)
+	if err := controlPlane.PublishMetadata(ctx, f.bucketName, name, emptyRoot); err != nil {
+		return nil, nil, 0, syscall.EIO
+	}
 
 	out.Mode = fuse.S_IFREG | mode
 	out.Size = 0
@@ -179,19 +181,20 @@ func (f *P2PFile) load(ctx context.Context) error {
 
 	rootNode, err := controlPlane.FetchMetadata(ctx, f.bucketName, f.name)
 	if err != nil {
-		return nil
+		return fmt.Errorf("failed to fetch metadata: %w", err)
 	}
 
 	dagReader, err := object.NewDAGReader(ctx, rootNode, blockStore)
 	if err != nil {
-		return nil
+		return fmt.Errorf("failed to create DAG reader: %w", err)
 	}
 	defer dagReader.Close()
 
 	data, err := io.ReadAll(dagReader)
-	if err == nil {
-		f.dataBuf = data
+	if err != nil {
+		return fmt.Errorf("failed to read data: %w", err)
 	}
+	f.dataBuf = data
 	return nil
 }
 
@@ -199,7 +202,9 @@ func (f *P2PFile) load(ctx context.Context) error {
 func (f *P2PFile) Read(ctx context.Context, fh fs.FileHandle, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.load(ctx)
+	if err := f.load(ctx); err != nil {
+		return nil, syscall.EIO
+	}
 
 	if off >= int64(len(f.dataBuf)) {
 		return fuse.ReadResultData(nil), fs.OK
@@ -217,7 +222,9 @@ func (f *P2PFile) Read(ctx context.Context, fh fs.FileHandle, dest []byte, off i
 func (f *P2PFile) Write(ctx context.Context, fh fs.FileHandle, data []byte, off int64) (uint32, syscall.Errno) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.load(ctx)
+	if err := f.load(ctx); err != nil {
+		return 0, syscall.EIO
+	}
 	f.dirty = true
 
 	end := int(off) + len(data)
@@ -230,13 +237,16 @@ func (f *P2PFile) Write(ctx context.Context, fh fs.FileHandle, data []byte, off 
 
 	// Update metadata size immediately
 	metaKey := fmt.Sprintf("bucket:%s:file:%s:meta", f.bucketName, f.name)
-	metaBytes, _ := f.metadataDB.Get(ctx, metaKey)
 	var meta FileMeta
-	json.Unmarshal(metaBytes, &meta)
+	if metaBytes, err := f.metadataDB.Get(ctx, metaKey); err == nil {
+		json.Unmarshal(metaBytes, &meta)
+	}
+	meta.Name = f.name
 	meta.Size = uint64(len(f.dataBuf))
 	meta.Mtime = time.Now()
-	newMetaBytes, _ := json.Marshal(meta)
-	_ = f.metadataDB.Put(ctx, metaKey, newMetaBytes)
+	if newMetaBytes, err := json.Marshal(meta); err == nil {
+		_ = f.metadataDB.Put(ctx, metaKey, newMetaBytes)
+	}
 
 	return uint32(len(data)), fs.OK
 }

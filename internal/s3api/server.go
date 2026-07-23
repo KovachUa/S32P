@@ -31,6 +31,7 @@ type S3Gateway struct {
 	zfsPool    string
 	validator  auth.SignatureValidator
 	netClient  plane.NetworkClient
+	server     *http.Server
 }
 
 type FileMeta struct {
@@ -55,12 +56,29 @@ func NewS3Gateway(mdb *db.MetadataDB, port string, zfsPool string, netClient pla
 	}
 }
 
-func (g *S3Gateway) Start() error {
+func (g *S3Gateway) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", g.handleRequest)
 	addr := fmt.Sprintf(":%s", g.port)
+	g.server = &http.Server{Addr: addr, Handler: mux}
 	log.Printf("S3 API Gateway listening on http://0.0.0.0%s", addr)
-	return http.ListenAndServe(addr, mux)
+
+	errChan := make(chan error, 1)
+	go func() {
+		if err := g.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			errChan <- err
+		}
+		close(errChan)
+	}()
+
+	select {
+	case err := <-errChan:
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return g.server.Shutdown(shutdownCtx)
+	}
 }
 
 func (g *S3Gateway) handleRequest(w http.ResponseWriter, r *http.Request) {
@@ -274,8 +292,7 @@ func (g *S3Gateway) handlePutObject(w http.ResponseWriter, r *http.Request, buck
 		dataToWrite = body
 	}
 
-	// Normally these would be initialized once in NewS3Gateway and stored on the struct,
-	// but for now we instantiate them here to avoid major struct refactoring.
+	// Instantiate plane components to handle object storage
 	localBackend := storage.NewZFSLocalBackend(g.zfsPool)
 	dataPlane := plane.NewP2PDataPlane(localBackend, g.netClient)
 	dagBuilder := object.NewStreamDAGBuilder(dataPlane)
@@ -317,7 +334,7 @@ func (g *S3Gateway) handlePutObject(w http.ResponseWriter, r *http.Request, buck
 func (g *S3Gateway) handleGetObject(w http.ResponseWriter, bucketName, objectKey, secretKey string) {
 	ctx := context.Background()
 	
-	metaKey := fmt.Sprintf("bucket:%s:file:%s:meta", bucketName, objectKey)
+	metaKey := fmt.Sprintf("bucket:%s:file:%s:gateway_meta", bucketName, objectKey)
 	metaBytes, err := g.metadataDB.Get(ctx, metaKey)
 	if err != nil || len(metaBytes) == 0 {
 		http.Error(w, "NoSuchKey", http.StatusNotFound)
@@ -348,9 +365,8 @@ func (g *S3Gateway) handleGetObject(w http.ResponseWriter, bucketName, objectKey
 	defer dagReader.Close()
 
 	// Handle Encryption
-	var responseData []byte
 	if meta.ACL == "private" {
-		// Read entire data for decryption (for large files, streaming decryption is needed in reality)
+		// AES-GCM requires full ciphertext for decryption (authenticated block cipher)
 		data, readErr := io.ReadAll(dagReader)
 		if readErr != nil {
 			http.Error(w, "Chunk missing", http.StatusInternalServerError)
@@ -362,19 +378,16 @@ func (g *S3Gateway) handleGetObject(w http.ResponseWriter, bucketName, objectKey
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		responseData = plaintext
-	} else {
-		// Read entire data (since responseData is sent entirely below)
-		data, readErr := io.ReadAll(dagReader)
-		if readErr != nil {
-			http.Error(w, "Chunk missing", http.StatusInternalServerError)
-			return
-		}
-		responseData = data
-	}
 
-	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(responseData)))
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.WriteHeader(http.StatusOK)
-	io.Copy(w, bytes.NewReader(responseData))
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(plaintext)))
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+		io.Copy(w, bytes.NewReader(plaintext))
+	} else {
+		// Stream directly to client without buffering entire file in RAM
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", rootNode.DataSize))
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+		io.Copy(w, dagReader)
+	}
 }

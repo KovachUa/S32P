@@ -25,37 +25,38 @@ func NewScanner(database *db.MetadataDB, pool string, queue chan string) *Scanne
 		db:             database,
 		zfsPool:        pool,
 		rebuildQueue:   queue,
-		requiredCopies: 2, // Hardcoded for simplicity, usually from Bucket Policy
+		requiredCopies: 2, // Default replication factor for the cluster
 	}
 }
 
 // Start runs the background worker that audits local chunks
 func (s *Scanner) Start(ctx context.Context) {
-	// Run an audit every hour (using 1 minute for testing purposes)
+	// Run an audit periodically
 	ticker := time.NewTicker(1 * time.Minute)
-	go func() {
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				log.Println("Scanner shutting down")
-				return
-			case <-ticker.C:
-				s.auditLocalChunks(ctx)
-			}
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			log.Println("Scanner shutting down")
+			return
+		case <-ticker.C:
+			s.auditLocalChunks(ctx)
 		}
-	}()
+	}
 }
 
 // auditLocalChunks walks through the ZFS pool, finding local chunks and checking their global metadata
 func (s *Scanner) auditLocalChunks(ctx context.Context) {
-	basePath := "/" + s.zfsPool // e.g. /tank/s32p
+	basePath := filepath.Join("/", s.zfsPool, "chunks")
 	
-	// This walks the local filesystem looking for chunk files.
-	// In a real S3 system, this would only look in dataset directories.
+	// Walk the local ZFS dataset directories looking for chunk files.
 	err := filepath.Walk(basePath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil // Skip errors like permission denied
+		}
+		// Skip ZFS internal snapshot directories
+		if info.IsDir() && info.Name() == ".zfs" {
+			return filepath.SkipDir
 		}
 		if info.IsDir() {
 			return nil

@@ -2,7 +2,7 @@ package csi
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net/rpc"
 )
 
@@ -47,7 +47,7 @@ func (c *p2pAgentClientImpl) MountVolume(ctx context.Context, bucketName string,
 		return err
 	}
 	if !reply.Success {
-		return fmt.Errorf(reply.Error)
+		return errors.New(reply.Error)
 	}
 	return nil
 }
@@ -61,7 +61,7 @@ func (c *p2pAgentClientImpl) UnmountVolume(ctx context.Context, bucketName strin
 		return err
 	}
 	if !reply.Success {
-		return fmt.Errorf(reply.Error)
+		return errors.New(reply.Error)
 	}
 	return nil
 }

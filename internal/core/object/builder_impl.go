@@ -7,7 +7,7 @@ import (
 	"io"
 
 	"lukechampine.com/blake3"
-	"github.com/ipfs/go-ipfs-chunker"
+	chunk "github.com/ipfs/boxo/chunker"
 
 )
 

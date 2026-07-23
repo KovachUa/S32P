@@ -20,7 +20,7 @@ func NewDBControlPlane(coordinator consistency.Coordinator) *DBControlPlane {
 
 func (cp *DBControlPlane) PublishMetadata(ctx context.Context, bucketID, objectKey string, rootNode *object.DAGNode) error {
 	// Construct the Object representation using the root CID of the DAG.
-	obj, err := object.NewObject(bucketID, objectKey, rootNode.CID, rootNode.DataSize)
+	obj, err := object.NewObject(bucketID, objectKey, rootNode.CID, rootNode.DataSize, rootNode.Links)
 	if err != nil {
 		return err
 	}
@@ -36,8 +36,7 @@ func (cp *DBControlPlane) FetchMetadata(ctx context.Context, bucketID, objectKey
 		return nil, err
 	}
 	
-	// Reconstruct a simple reference to the Root DAG Node.
-	// We don't have the full tree yet, but we have the CID and total size.
-	rootNode := object.NewDAGNode(obj.RootCID, nil, obj.TotalSize)
+	// Reconstruct the Root DAG Node with stored chunk links.
+	rootNode := object.NewDAGNode(obj.RootCID, obj.ChunkLinks, obj.TotalSize)
 	return rootNode, nil
 }

@@ -19,8 +19,9 @@ import (
 
 // MetadataDB wraps the Merkle-CRDT datastore
 type MetadataDB struct {
-	Store *crdt.Datastore
-	ps    *pubsub.PubSub
+	Store       *crdt.Datastore
+	ps          *pubsub.PubSub
+	badgerStore *badger.Datastore
 }
 
 // NewMetadataDB initializes a Badger-backed CRDT datastore linked via GossipSub
@@ -66,8 +67,9 @@ func NewMetadataDB(ctx context.Context, h host.Host, dataPath string, clusterTok
 	}
 
 	return &MetadataDB{
-		Store: crdtStore,
-		ps:    ps,
+		Store:       crdtStore,
+		ps:          ps,
+		badgerStore: badgerStore,
 	}, nil
 }
 
@@ -83,7 +85,10 @@ func (db *MetadataDB) Get(ctx context.Context, key string) ([]byte, error) {
 
 // Close gracefully shuts down the CRDT store and BadgerDB
 func (db *MetadataDB) Close() error {
-	return db.Store.Close()
+	if err := db.Store.Close(); err != nil {
+		return err
+	}
+	return db.badgerStore.Close()
 }
 
 // ListKeysWithPrefix returns all keys that start with a given prefix

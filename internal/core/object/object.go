@@ -23,6 +23,10 @@ type Object struct {
 	// на кореневий вузол Merkle DAG. При зміні хоча б одного байта файлу, цей RootCID зміниться.
 	RootCID string `json:"root_cid"`
 
+	// ChunkLinks — масив CID дочірніх чанків кореневого DAG-вузла.
+	// Зберігається разом з метаданими, щоб DAGReader міг відновити дерево.
+	ChunkLinks []string `json:"chunk_links,omitempty"`
+
 	// TotalSize — логічний розмір усього об'єкта в байтах.
 	// Завдяки Merkle DAG тут немає класичних обмежень (може бути петабайти).
 	TotalSize int64 `json:"total_size"`
@@ -32,16 +36,22 @@ type Object struct {
 }
 
 // NewObject створює новий об'єкт (метадані) на основі вже сформованого Merkle DAG.
-func NewObject(bucketID, key, rootCID string, totalSize int64) (*Object, error) {
+func NewObject(bucketID, key, rootCID string, totalSize int64, chunkLinks ...[]string) (*Object, error) {
 	if key == "" {
 		return nil, ErrInvalidObjectKey
 	}
 
+	var links []string
+	if len(chunkLinks) > 0 {
+		links = chunkLinks[0]
+	}
+
 	return &Object{
-		BucketID:  bucketID,
-		Key:       key,
-		RootCID:   rootCID,
-		TotalSize: totalSize,
-		UpdatedAt: time.Now().UTC(),
+		BucketID:   bucketID,
+		Key:        key,
+		RootCID:    rootCID,
+		ChunkLinks: links,
+		TotalSize:  totalSize,
+		UpdatedAt:  time.Now().UTC(),
 	}, nil
 }

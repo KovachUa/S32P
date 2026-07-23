@@ -32,10 +32,13 @@ func (b *ZFSLocalBackend) Write(ctx context.Context, cid string, data []byte) er
 		}
 		return err
 	}
-	defer f.Close()
 
-	_, err = f.Write(data)
-	return err
+	if _, writeErr := f.Write(data); writeErr != nil {
+		f.Close()
+		os.Remove(filePath)
+		return writeErr
+	}
+	return f.Close()
 }
 
 func (b *ZFSLocalBackend) Read(ctx context.Context, cid string) ([]byte, error) {

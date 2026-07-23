@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 
 	"lukechampine.com/blake3"
-	"github.com/ipfs/go-ipfs-chunker"
+	chunk "github.com/ipfs/boxo/chunker"
 )
 
 // Chunk represents a block of data and its cryptographic CID
@@ -67,11 +67,11 @@ func SaveChunk(datasetPath string, chunk Chunk) error {
 		}
 		return fmt.Errorf("failed to open chunk file %s: %w", filePath, err)
 	}
-	defer f.Close()
-
 	if _, err := f.Write(chunk.Data); err != nil {
+		f.Close()
+		os.Remove(filePath)
 		return fmt.Errorf("failed to write chunk data: %w", err)
 	}
 
-	return nil
+	return f.Close()
 }

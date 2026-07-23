@@ -54,8 +54,9 @@ func (n *Node) fetchFromPeer(ctx context.Context, p peer.ID, cid string) ([]byte
 		return nil, err
 	}
 
-	// Read the chunk data back
-	data, err := io.ReadAll(s)
+	// Read the chunk data back (limit to prevent OOM from malicious peers)
+	const maxChunkSize = 512 * 1024 // 512KB max
+	data, err := io.ReadAll(io.LimitReader(s, maxChunkSize))
 	if err != nil {
 		return nil, err
 	}
